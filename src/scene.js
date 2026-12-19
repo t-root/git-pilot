@@ -375,7 +375,7 @@ export function initUniverse() {
   const look = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const rt0 = new THREE.Vector3(), up0 = new THREE.Vector3();
-  let drag = null, moved = 0, flying = null, space = null;
+  let drag = null, moved = 0, flying = null, space = null, snapCam = false;
 
   // bắt đầu kéo (xoay/cuộn không gian) từ nền HOẶC từ chỗ trống trên khung (không phải nút, ô nhập, danh sách, thanh tiêu đề) — dùng được cả với chuột lẫn tay điều khiển
   const touches = new Map(); let pinch = 0;
@@ -538,7 +538,6 @@ export function initUniverse() {
 
   // Không gian riêng của một dự án: tách khỏi vũ trụ, chứa cây file 3D (thư mục/file nối nhau theo cấp) và các panel code + HINO.
   // Nhiều dự án mở cùng lúc: mỗi dự án một không gian; chỉ cái đang active được hiện.
-  let snapCam = false;
   const nodeCache = new Map();
   const nodeLabel = (title, sub, color, big) => {
     const k = [title, sub, color, big].join('|');
