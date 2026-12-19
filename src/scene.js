@@ -55,7 +55,8 @@ export function initUniverse() {
   renderer.setClearColor(0x000000, 1);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 30000);
-  camera.position.set(0, 0, 60);
+  const HOME_Z = 56;
+  camera.position.set(0, 0, HOME_Z);
   const world = new THREE.Group();
   scene.add(world);
 
@@ -220,10 +221,7 @@ export function initUniverse() {
   let lastRepos = [], lastXs = 0;
   const widthFactor = () => Math.min(1.5, Math.max(0.75, (innerWidth / innerHeight) * 0.85)); // màn hình hẹp => bố cục gọn lại
   u.setCoreScale = (k) => core.scale.setScalar(2.1 * k);
-  u.coreRadiusPx = () => { // bán kính hiển thị của HINO trên màn hình (px) — để dây mạch bắt đầu đúng từ mép lõi
-    camera.updateMatrixWorld(); const p = core.getWorldPosition(new THREE.Vector3()), r = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(core.scale.x * 1.0).add(p);
-    const a = p.clone().project(camera), b = r.project(camera); return Math.abs(b.x - a.x) * innerWidth / 2;
-  };
+  u.coreRadiusPx = () => (core.scale.x * innerHeight) / (2 * HOME_Z * fovTan()); // bán kính hiển thị của HINO ở mức zoom chuẩn (px) — không bị lệch khi đang zoom/resize
   u.setRepos = (repos, force) => {
     if (!force && repos === lastRepos && lastRepos.length) return; // đã dựng rồi: giữ nguyên để các không gian đang mở không bị xáo trộn
     lastRepos = repos; const xs = (lastXs = widthFactor());
@@ -373,7 +371,7 @@ export function initUniverse() {
 
   // ===== Camera: home (parallax) | bg (login) | space (quay quanh không gian làm việc của một dự án) =====
   const mouse = { x: 0, y: 0 };
-  const cam = { homeZ: 56, yaw: 0, pitch: 0.08, dist: 36, target: new THREE.Vector3() };
+  const cam = { homeZ: HOME_Z, homeX: 0, homeY: 0, yaw: 0, pitch: 0.08, dist: 36, target: new THREE.Vector3() };
   const look = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const rt0 = new THREE.Vector3(), up0 = new THREE.Vector3();
@@ -389,7 +387,8 @@ export function initUniverse() {
       if (touches.size >= 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; return; }
     }
     const inCode = u.mode === 'space' && !!t?.closest?.('.holo .codewrap'); // vùng code của khung file: kéo = cuộn không gian (không bôi đen bằng kéo)
-    const ok = t === canvas || inCode || (u.mode === 'space' && t?.closest?.('.holo') && !t.closest(NO_DRAG));
+    const onHomeMap = u.mode === 'home' && !t?.closest?.('.hino-menu, .hn-modal, .ai-pop');
+    const ok = t === canvas || onHomeMap || inCode || (u.mode === 'space' && t?.closest?.('.holo') && !t.closest(NO_DRAG));
     if (!ok) return;
     drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0 || e.shiftKey, code: inCode }; moved = 0;
   });
@@ -405,7 +404,7 @@ export function initUniverse() {
   };
   let panned = false; // vừa kéo dời không gian: nuốt cú click sau khi nhả để không bấm nhầm nút/dòng file nằm dưới tay
   addEventListener('click', (e) => { if (panned) { e.stopPropagation(); e.preventDefault(); } }, true);
-  addEventListener('pointerup', () => { panned = !!drag && moved > 6 && u.mode === 'space'; drag = null; if (panned) setTimeout(() => { panned = false; }, 0); });
+  addEventListener('pointerup', () => { panned = !!drag && moved > 6 && (u.mode === 'space' || u.mode === 'home'); drag = null; if (panned) setTimeout(() => { panned = false; }, 0); });
   addEventListener('pointercancel', () => { drag = null; });
   addEventListener('blur', () => { drag = null; });
   addEventListener('contextmenu', () => { drag = null; }, true);
@@ -426,8 +425,11 @@ export function initUniverse() {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (u.mode === 'home') {
-      world.rotation.y += dx * 0.004;
-      world.rotation.x = Math.max(-1, Math.min(1, world.rotation.x + dy * 0.003));
+      // kéo trên trang chủ = di chuyển (pan) toàn bộ bố cục (lõi HINO + bản đồ repo) theo tay 1:1
+      const k = pxScale(cam.homeZ);
+      cam.homeX -= dx * k;
+      cam.homeY += dy * k;
+      snapCam = true;
     } else if (u.mode === 'space') {
       // khoá mọi trục xoay (X, Y): view luôn thẳng. Kéo = cuộn/dời không gian theo con trỏ (nội dung đi theo tay)
       cam.yaw = 0; cam.pitch = 0;
@@ -453,8 +455,18 @@ export function initUniverse() {
         cam.target.addScaledVector(rt0, ndc.x * k * camera.aspect).addScaledVector(up0, ndc.y * k);
       }
       cam.dist = d1;
+    } else if (u.mode === 'home') {
+      // phóng/thu toàn bộ bố cục trang chủ quanh vị trí con trỏ
+      const z0 = cam.homeZ, z1 = Math.max(14, Math.min(240, z0 / f));
+      if (Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) {
+        const k = (z0 - z1) * fovTan();
+        cam.homeX += ndc.x * k * camera.aspect;
+        cam.homeY += ndc.y * k;
+      }
+      cam.homeZ = z1;
+    } else {
+      cam.homeZ = Math.max(14, Math.min(240, cam.homeZ / f));
     }
-    else cam.homeZ = Math.max(14, Math.min(240, cam.homeZ / f));
   };
   // lăn chuột = zoom ở MỌI nơi, kể cả khi con trỏ đang nằm trên khung/tab (khung không được cản zoom). Muốn cuộn nội dung bên trong khung (code, danh sách, chat): giữ Shift + lăn
   const scrollable = (e) => {
@@ -515,6 +527,7 @@ export function initUniverse() {
   u.setMode = (m) => {
     u.mode = m;
     if (m !== 'space') space = null;
+    if (m === 'home') { cam.homeX = 0; cam.homeY = 0; cam.homeZ = HOME_Z; snapCam = true; }
     world.visible = m !== 'space'; // vào dự án: vũ trụ biến mất, chỉ còn không gian riêng của dự án
     spaces.forEach((s) => { s.group.visible = m === 'space' && space === s; });
     document.body.classList.toggle('u-home', m === 'home');
@@ -670,11 +683,18 @@ export function initUniverse() {
       if (snapCam) look.copy(tmp); else look.lerp(tmp, 0.1);
       tmp.add(new THREE.Vector3(Math.sin(cam.syaw) * c, Math.sin(cam.pitch), Math.cos(cam.syaw) * c).multiplyScalar(cam.dist));
       if (snapCam) { camera.position.copy(tmp); snapCam = false; } else camera.position.lerp(tmp, 0.1);
+    } else if (u.mode === 'home') {
+      tmp.set(cam.homeX, cam.homeY, cam.homeZ);
+      if (snapCam) { camera.position.copy(tmp); snapCam = false; } else camera.position.lerp(tmp, 0.14);
+      look.set(camera.position.x, camera.position.y, 0); // luôn nhìn thẳng vuông góc mặt phẳng bố cục để khớp 1:1 với bản đồ 2D
+      const cz = Math.max(1, camera.position.z);
+      const z = HOME_Z / cz;
+      const pxPerUnit = innerHeight / (2 * cz * fovTan());
+      u.onHomeZoom?.(z, -camera.position.x * pxPerUnit, camera.position.y * pxPerUnit);
     } else {
       tmp.set(0, 0, cam.homeZ); // không parallax theo chuột: di chuột không làm bố cục chuyển động
       camera.position.lerp(tmp, 0.14);
       look.lerp(tmp.set(0, 0, 0), 0.08);
-      if (u.mode === 'home') u.onHomeZoom?.(56 / Math.max(1, camera.position.z));
     }
     camera.lookAt(look);
     panels.forEach((o) => {

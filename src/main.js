@@ -188,20 +188,25 @@ function viewHome() {
   // bản đồ repo 2D kiểu mạch điện: HINO ở giữa, dây trục ngang rẽ ra hai thanh dọc, mỗi repo một nhánh ngang có xung sáng chạy
   listEl = document.createElement('div');
   listEl.className = 'repo-list';
+  const stageEl = document.createElement('div');
+  stageEl.className = 'repo-stage';
+  listEl.appendChild(stageEl);
   document.body.appendChild(listEl);
   linksEl = document.createElement('button'); // vùng bấm phủ lên HINO: mở/đóng menu chức năng
   linksEl.className = 'hino-hit';
   linksEl.setAttribute('aria-label', 'Menu HINO');
   linksEl.onclick = () => setMenu(el.style.display === 'none');
   document.body.appendChild(linksEl);
-  // đồng bộ zoom 1:1 giữa lõi 3D HINO và toàn bộ bản đồ repo 2D (dây mạch + thẻ repo + vùng bấm HINO)
-  let lastHomeZ = 1;
-  universe.onHomeZoom = (z) => {
-    if (!listEl || Math.abs(z - lastHomeZ) < 0.0005) return;
-    lastHomeZ = z;
-    listEl.style.transformOrigin = '50% 50%';
-    listEl.style.transform = Math.abs(z - 1) < 0.001 ? '' : `scale(${z.toFixed(4)})`;
-    if (linksEl) linksEl.style.transform = Math.abs(z - 1) < 0.001 ? '' : `scale(${z.toFixed(4)})`;
+  // đồng bộ zoom & pan 1:1 giữa lõi 3D HINO và toàn bộ bản đồ repo 2D (dây mạch + thẻ repo + vùng bấm HINO)
+  let lastHomeZ = 1, lastHomeTx = 0, lastHomeTy = 0, lastHomeTf = '';
+  universe.onHomeZoom = (z, tx = 0, ty = 0) => {
+    if (!listEl || (Math.abs(z - lastHomeZ) < 0.0005 && Math.abs(tx - lastHomeTx) < 0.1 && Math.abs(ty - lastHomeTy) < 0.1)) return;
+    lastHomeZ = z; lastHomeTx = tx; lastHomeTy = ty;
+    lastHomeTf = Math.abs(z - 1) < 0.001 && Math.abs(tx) < 0.2 && Math.abs(ty) < 0.2
+      ? ''
+      : `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${z.toFixed(4)})`;
+    stageEl.style.transform = lastHomeTf;
+    if (linksEl) linksEl.style.transform = lastHomeTf;
   };
   const openPop = () => el.querySelector('.ai-pop:not([hidden])');
   const onKey = (e) => { if (e.key !== 'Escape') return; const p = openPop(); if (p) p.hidden = true; else setMenu(false); };
@@ -212,7 +217,7 @@ function viewHome() {
   const renderList = (intro = false) => { // intro: hiệu ứng mọi thứ từ HINO xuất ra (chỉ lần đầu vào trang chủ)
     if (!listEl) return;
     const rs = state.repos; // luôn dựng đủ; tìm kiếm chỉ ẩn các nhánh không khớp (applyFilter)
-    if (!rs.length) { listEl.innerHTML = '<p class="muted" style="text-align:center;margin-top:30vh">Không có repo nào khớp.</p>'; return; }
+    if (!rs.length) { stageEl.innerHTML = '<p class="muted" style="text-align:center;margin-top:30vh">Không có repo nào khớp.</p>'; return; }
     // tỏa tròn quanh HINO (lộn xộn tự nhiên) nhưng item nhỏ + vòng rộng + tự đẩy ra xa nhau cho tới khi không chữ nào đè nhau
     const VW = listEl.clientWidth || innerWidth, VH = Math.max(300, innerHeight), n = rs.length;
     const S = Math.max(1, Math.sqrt(n / 20), Math.sqrt((n * 26000) / (VW * VH))); // nhiều repo → mở rộng không gian (cuộn/kéo được) thay vì nhồi vào một màn hình
@@ -272,7 +277,7 @@ function viewHome() {
     svg += `<rect class="lk-hub" x="${cx - 4}" y="${hubY - 4}" width="8" height="8"/>`;
     { const hx = [0, 1, 2, 3, 4, 5].map((k) => `${(cx + 6 * Math.cos(Math.PI / 6 + (k * Math.PI) / 3)).toFixed(2)},${(hubY + 6 * Math.sin(Math.PI / 6 + (k * Math.PI) / 3)).toFixed(2)}`).join(' ');
       svg += `<polygon class="lk-ring" points="${hx}"/><polygon class="lk-ring r2" points="${hx}"/>`; } // xung lan toả hình lục giác (cùng dạng vỏ HINO)
-    listEl.innerHTML = `<div class="repo-map${intro ? ' intro' : ''}${n > 40 ? ' dense' : ''}" style="width:${W}px;height:${H}px;--z:${(1 / S).toFixed(3)};transform:scale(${(1 / S).toFixed(4)});transform-origin:0 0"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>${nodes}</div>`;
+    stageEl.innerHTML = `<div class="repo-map${intro ? ' intro' : ''}${n > 40 ? ' dense' : ''}" style="width:${W}px;height:${H}px;--z:${(1 / S).toFixed(3)};transform:scale(${(1 / S).toFixed(4)});transform-origin:0 0"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>${nodes}</div>`;
     cancelTyping();
     if (intro) listEl.querySelectorAll('.repo-card').forEach((b) => { // tên rồi tới dòng thông tin được viết ra lần lượt sau khi thẻ bay tới nơi
       const d0 = (parseFloat(b.style.getPropertyValue('--d')) + 0.55) * 1000;
@@ -295,6 +300,7 @@ function viewHome() {
     const coreR = Math.max(36, universe.coreRadiusPx() * 3.4); // bán kính HINO trên màn hình
     el.style.setProperty('--cr', coreR + 'px');
     linksEl.style.cssText = `left:${innerWidth / 2 - coreR}px;top:${innerHeight / 2 - coreR}px;width:${2 * coreR}px;height:${2 * coreR}px`;
+    if (lastHomeTf) linksEl.style.transform = lastHomeTf;
     // nhiều repo → thu nhỏ cả không gian lẫn HINO cho gọn trong khung hình
   };
   renderList(true);
